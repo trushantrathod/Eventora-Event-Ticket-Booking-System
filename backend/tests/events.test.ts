@@ -203,6 +203,37 @@ describe('Events API (/api/events)', () => {
       expect(byCategory.body.events[0].event_code).toBe('SRC-2');
     });
 
+        it('treats special characters in search as literal text', async () => {
+      const created = await request(ctx.app)
+        .post('/api/events')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send(sampleEvent({
+          event_code: 'SRC-SPECIAL',
+          name: '100% Live Music',
+          venue: 'Hall_One',
+        }));
+
+      expect(created.status).toBe(201);
+
+      const byName = await request(ctx.app)
+        .get('/api/events/search')
+        .query({ name: '%' })
+        .set('Authorization', `Bearer ${userToken}`);
+
+      expect(byName.status).toBe(200);
+      expect(byName.body.events).toHaveLength(1);
+      expect(byName.body.events[0].event_code).toBe('SRC-SPECIAL');
+
+      const byVenue = await request(ctx.app)
+        .get('/api/events/search')
+        .query({ venue: '_' })
+        .set('Authorization', `Bearer ${userToken}`);
+
+      expect(byVenue.status).toBe(200);
+      expect(byVenue.body.events).toHaveLength(1);
+      expect(byVenue.body.events[0].event_code).toBe('SRC-SPECIAL');
+    });
+
     it('filters events by price range and date range', async () => {
       const byPrice = await request(ctx.app)
         .get('/api/events/search?minPrice=1000&maxPrice=2500')
