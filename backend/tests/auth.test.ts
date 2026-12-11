@@ -38,6 +38,32 @@ describe('Auth API (/api/auth)', () => {
       expect(res.body.user.password).toBeUndefined();
     });
 
+      it('returns a clear error when the name is too long', async () => {
+        const res = await register({
+          name: 'A'.repeat(101),
+          email: 'test@example.com',
+          password: 'password123',
+        });
+
+        expect(res.status).toBe(400);
+        expect(res.body.error).toBe(
+          'Please enter a name between 1 and 100 characters.'
+        );
+      });
+
+      it('returns a clear error when the email is too long', async () => {
+      const res = await register({
+        name: 'Test User',
+        email: 'a'.repeat(250) + '@example.com',
+        password: 'password123',
+      });
+
+      expect(res.status).toBe(400);
+      expect(res.body.error).toBe(
+        'Please enter a valid email address.'
+      );
+    });
+
     it('rejects duplicate email registration with 409', async () => {
       await register({
         name: 'User One',
