@@ -94,6 +94,13 @@ export class BookingsService {
         throw new AppError('Event not found', 404);
       }
 
+      if (new Date(event.date_time).getTime() <= Date.now()) {
+        throw new AppError(
+          'Cannot add seats to an event that has already started or passed',
+          400
+        );
+      }
+
       const reserved = (this.db.prepare("SELECT COALESCE(SUM(tickets),0) AS n FROM bookings WHERE event_id = ? AND status = 'confirmed'").get(eid) as { n: number }).n;
       if (event.seats_available + addedSeats + reserved > 1_000_000) throw new AppError('Available seats cannot exceed 1,000,000', 400);
       this.db
