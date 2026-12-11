@@ -29,6 +29,8 @@ interface AuthResult {
 
 const DUMMY_HASH = bcrypt.hashSync('unused-dummy-password', 10);
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const MAX_NAME_LENGTH = 100;
+const MAX_EMAIL_LENGTH = 254;
 
 export class AuthService {
   private readonly firebase = new FirebaseAuthClient();
@@ -53,14 +55,14 @@ export class AuthService {
       throw new AppError('Name, email, and password are required.', 400);
     }
 
-    if (name.length > 100) {
+    if (name.length > MAX_NAME_LENGTH) {
       throw new AppError(
         'Please enter a name between 1 and 100 characters.',
         400
       );
     }
 
-    if (email.length > 254 || !EMAIL_REGEX.test(email)) {
+    if (email.length > MAX_EMAIL_LENGTH || !EMAIL_REGEX.test(email)) {
       throw new AppError('Please enter a valid email address.', 400);
     }
 
@@ -115,7 +117,7 @@ export class AuthService {
     const email = input.email.trim().toLowerCase();
     const password = input.password;
 
-    if (!email || email.length > 254 || !password) {
+    if (!email || email.length > MAX_EMAIL_LENGTH || !password) {
       throw new AppError('Email and password are required.', 400);
     }
 
@@ -153,7 +155,7 @@ export class AuthService {
   }
 
   public updateProfile(userId: number, name: unknown): PublicUser {
-    if (typeof name !== 'string' || !name.trim() || name.trim().length > 100) {
+    if (typeof name !== 'string' || !name.trim() || name.trim().length > MAX_NAME_LENGTH) {
       throw new AppError('Please enter a name between 1 and 100 characters.', 400);
     }
 
@@ -325,7 +327,7 @@ export class AuthService {
         if (!existing) {
           const fallbackName =
             requestedName || identity.displayName || email.split('@')[0] || 'Member';
-          const name = fallbackName.trim().slice(0, 100) || 'Member';
+          const name = fallbackName.trim().slice(0, MAX_NAME_LENGTH) || 'Member';
 
           const result = this.db
             .prepare(
