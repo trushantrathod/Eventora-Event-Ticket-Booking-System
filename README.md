@@ -11,7 +11,7 @@ can manage events and seat availability through a dedicated dashboard.
 
 - Frontend: [Eventora](https://eventora-incubyte.vercel.app)
 - Backend: [Eventora API](https://eventora-event-ticket-booking-system.onrender.com)
-- 
+
 The frontend is hosted on Vercel and the backend on Render.
 
 The backend uses Render's free instance, which may experience
