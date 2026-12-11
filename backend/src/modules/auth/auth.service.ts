@@ -49,11 +49,18 @@ export class AuthService {
     const email = input.email.trim().toLowerCase();
     const password = input.password;
 
-    if (!name || name.length > 100 || !email || email.length > 254 || !password) {
+    if (!name || !email || !password) {
       throw new AppError('Name, email, and password are required.', 400);
     }
 
-    if (!EMAIL_REGEX.test(email)) {
+    if (name.length > 100) {
+      throw new AppError(
+        'Please enter a name between 1 and 100 characters.',
+        400
+      );
+    }
+
+    if (email.length > 254 || !EMAIL_REGEX.test(email)) {
       throw new AppError('Please enter a valid email address.', 400);
     }
 
