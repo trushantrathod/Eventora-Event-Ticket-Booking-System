@@ -18,6 +18,32 @@ The backend uses Render's free instance, which may experience
 cold starts after inactivity. SQLite data is stored on
 ephemeral storage and may reset when the service restarts.
 
+## Demo Access
+
+Explore the live application:
+
+[**Launch Eventora**](https://eventora-incubyte.vercel.app/)
+
+### Administrator Access
+
+A dedicated administrator account is available for assessment
+and demonstration purposes.
+
+- Email: `admin@gmail.com`
+- Password: 12345678
+
+The administrator dashboard allows reviewers to:
+
+- Create, update and delete events.
+- Manage ticket prices and seat availability.
+- View upcoming and past events.
+
+### User Access
+
+Regular users can create an account through the registration
+page to explore events, book tickets, manage reservations
+and interact with the booking assistant.
+
 ## Features
 
 ### User Features
