@@ -7,6 +7,17 @@ The application allows users to discover events, book tickets,
 manage reservations and access their individual tickets. Administrators
 can manage events and seat availability through a dedicated dashboard.
 
+## Live Deployment
+
+- Frontend: [Eventora](https://eventora-incubyte.vercel.app)
+- Backend: [Eventora API](https://eventora-event-ticket-booking-system.onrender.com)
+- 
+The frontend is hosted on Vercel and the backend on Render.
+
+The backend uses Render's free instance, which may experience
+cold starts after inactivity. SQLite data is stored on
+ephemeral storage and may reset when the service restarts.
+
 ## Features
 
 ### User Features
