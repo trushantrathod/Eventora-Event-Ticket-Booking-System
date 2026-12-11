@@ -32,6 +32,18 @@ export interface SearchEventsQuery {
   maxPrice?: string;
 }
 
+const EVENT_FIELD_MAX_LENGTHS = {
+  event_code: 64,
+  name: 200,
+  venue: 250,
+  category: 80,
+  date_time: 64,
+} as const;
+
+const ISO_DATE_PREFIX_REGEX = /^(\d{4})-(\d{2})-(\d{2})(?:$|T)/;
+const ISO_DATE_FULL_REGEX =
+  /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})?)?$/;
+
 export class EventsService {
   constructor(private readonly db: Database.Database) {}
 
@@ -78,31 +90,51 @@ export class EventsService {
 
     const nowIso = new Date().toISOString();
     return this.db
-      .prepare('SELECT * FROM events WHERE deleted_at IS NULL AND date_time > ? ORDER BY date_time ASC')
+      .prepare(
+        'SELECT * FROM events WHERE deleted_at IS NULL AND date_time > ? ORDER BY date_time ASC'
+      )
       .all(nowIso) as EventRecord[];
   }
 
   public searchEvents(query: SearchEventsQuery): EventRecord[] {
-    const conditions: string[] = ['deleted_at IS NULL', 'date_time > ?'];
     for (const [key, value] of Object.entries(query)) {
-      if (value !== undefined && (typeof value !== 'string' || value.length > 250)) throw new AppError(`${key} must be a single string`, 400);
+      if (value !== undefined && (typeof value !== 'string' || value.length > 250)) {
+        throw new AppError(`${key} must be a single string`, 400);
+      }
     }
+
     if (query.startDate?.trim() && query.endDate?.trim()) {
       const start = this.parseIsoDate(query.startDate, 'startDate');
-      const end = this.parseIsoDate(query.endDate.length === 10 ? `${query.endDate}T23:59:59.999Z` : query.endDate, 'endDate');
-      if (start > end) throw new AppError('startDate must not exceed endDate', 400);
+      const endInput =
+        query.endDate.length === 10 ? `${query.endDate}T23:59:59.999Z` : query.endDate;
+      const end = this.parseIsoDate(endInput, 'endDate');
+
+      if (start > end) {
+        throw new AppError('startDate must not exceed endDate', 400);
+      }
     }
-    if (query.minPrice?.trim() && query.maxPrice?.trim() && Number(query.minPrice) > Number(query.maxPrice)) throw new AppError('minPrice must not exceed maxPrice', 400);
+
+    if (
+      query.minPrice?.trim() &&
+      query.maxPrice?.trim() &&
+      Number(query.minPrice) > Number(query.maxPrice)
+    ) {
+      throw new AppError('minPrice must not exceed maxPrice', 400);
+    }
+
+    const conditions: string[] = ['deleted_at IS NULL', 'date_time > ?'];
     const params: (string | number)[] = [new Date().toISOString()];
 
     if (query.name?.trim()) {
-      conditions.push('LOWER(name) LIKE ?');
-      params.push(`%${query.name.trim().toLowerCase()}%`);
+      const name = query.name.trim().toLowerCase();
+      conditions.push('INSTR(LOWER(name), ?) > 0');
+      params.push(name);
     }
 
     if (query.venue?.trim()) {
-      conditions.push('LOWER(venue) LIKE ?');
-      params.push(`%${query.venue.trim().toLowerCase()}%`);
+      const venue = query.venue.trim().toLowerCase();
+      conditions.push('INSTR(LOWER(venue), ?) > 0');
+      params.push(venue);
     }
 
     if (query.category?.trim()) {
@@ -156,6 +188,7 @@ export class EventsService {
     if (!event) {
       throw new AppError('Event not found', 404);
     }
+
     return event;
   }
 
@@ -192,8 +225,16 @@ export class EventsService {
       throw new AppError('Event fields cannot be empty', 400);
     }
 
-    const reserved = (this.db.prepare("SELECT COALESCE(SUM(tickets),0) AS n FROM bookings WHERE event_id = ? AND status = 'confirmed'").get(id) as { n: number }).n;
-    if (seatsAvailable + reserved > 1_000_000) throw new AppError('Total event capacity cannot exceed 1,000,000', 400);
+    const reservedRow = this.db
+      .prepare(
+        "SELECT COALESCE(SUM(tickets), 0) AS n FROM bookings WHERE event_id = ? AND status = 'confirmed'"
+      )
+      .get(id) as { n: number };
+
+    if (seatsAvailable + reservedRow.n > 1_000_000) {
+      throw new AppError('Total event capacity cannot exceed 1,000,000', 400);
+    }
+
     this.ensureUniqueEventCode(eventCode, id);
 
     this.db
@@ -209,12 +250,22 @@ export class EventsService {
   }
 
   public deleteEvent(id: number): void {
-    this.db.transaction(() => {
-      const existing = this.getById(id);
-      const active = this.db.prepare("SELECT 1 FROM bookings WHERE event_id = ? AND status = 'confirmed' LIMIT 1").get(id);
-      if (active && new Date(existing.date_time).getTime() > Date.now()) throw new AppError('Cannot delete an upcoming event with confirmed bookings', 409);
-      this.db.prepare("UPDATE events SET deleted_at = ?, updated_at = datetime('now') WHERE id = ?").run(new Date().toISOString(), id);
-    }).immediate();
+    this.db
+      .transaction(() => {
+        const existing = this.getById(id);
+        const hasActiveBooking = this.db
+          .prepare("SELECT 1 FROM bookings WHERE event_id = ? AND status = 'confirmed' LIMIT 1")
+          .get(id);
+
+        if (hasActiveBooking && new Date(existing.date_time).getTime() > Date.now()) {
+          throw new AppError('Cannot delete an upcoming event with confirmed bookings', 409);
+        }
+
+        this.db
+          .prepare("UPDATE events SET deleted_at = ?, updated_at = datetime('now') WHERE id = ?")
+          .run(new Date().toISOString(), id);
+      })
+      .immediate();
   }
 
   private ensureUniqueEventCode(eventCode: string, excludeId?: number): void {
@@ -235,14 +286,26 @@ export class EventsService {
     if (typeof value !== 'string' || !value.trim()) {
       throw new AppError(`${fieldName} is required`, 400);
     }
-    const datePart = /^(\d{4})-(\d{2})-(\d{2})(?:$|T)/.exec(value);
-    if (!datePart || !/^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})?)?$/.test(value)) throw new AppError(`${fieldName} must be a valid ISO date`, 400);
-    const calendar = new Date(`${datePart[1]}-${datePart[2]}-${datePart[3]}T00:00:00.000Z`);
-    if (!Number.isFinite(calendar.getTime()) || calendar.toISOString().slice(0, 10) !== datePart[0].slice(0, 10)) throw new AppError(`${fieldName} must be a valid calendar date`, 400);
+
+    const datePart = ISO_DATE_PREFIX_REGEX.exec(value);
+    if (!datePart || !ISO_DATE_FULL_REGEX.test(value)) {
+      throw new AppError(`${fieldName} must be a valid ISO date`, 400);
+    }
+
+    const calendarDate = new Date(`${datePart[1]}-${datePart[2]}-${datePart[3]}T00:00:00.000Z`);
+    const calendarMatches =
+      Number.isFinite(calendarDate.getTime()) &&
+      calendarDate.toISOString().slice(0, 10) === datePart[0].slice(0, 10);
+
+    if (!calendarMatches) {
+      throw new AppError(`${fieldName} must be a valid calendar date`, 400);
+    }
+
     const parsed = new Date(value);
     if (Number.isNaN(parsed.getTime())) {
       throw new AppError(`${fieldName} must be a valid date`, 400);
     }
+
     return parsed.toISOString();
   }
 
@@ -250,6 +313,7 @@ export class EventsService {
     if (typeof price !== 'number' || !Number.isFinite(price) || price < 0 || price > 10_000_000) {
       throw new AppError('ticket_price must be between 0 and 10,000,000', 400);
     }
+
     return Math.round(price * 100) / 100;
   }
 
@@ -257,14 +321,30 @@ export class EventsService {
     if (typeof seats !== 'number' || !Number.isSafeInteger(seats) || seats < 0 || seats > 1_000_000) {
       throw new AppError('seats_available must be a whole number between 0 and 1,000,000', 400);
     }
+
     return seats;
   }
 }
+
 function validateEventFields(input: CreateEventInput): void {
-  if (!input || typeof input !== 'object' || Array.isArray(input)) throw new AppError('Event body must be an object', 400);
-  const lengths = { event_code: 64, name: 200, venue: 250, category: 80, date_time: 64 } as const;
-  for (const key of Object.keys(lengths) as (keyof typeof lengths)[]) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    throw new AppError('Event body must be an object', 400);
+  }
+
+  const keys = Object.keys(EVENT_FIELD_MAX_LENGTHS) as (keyof typeof EVENT_FIELD_MAX_LENGTHS)[];
+
+  for (const key of keys) {
     const value = input[key];
-    if (value !== undefined && (typeof value !== 'string' || !value.trim() || value.trim().length > lengths[key])) throw new AppError(`${key} must be a non-empty string of at most ${lengths[key]} characters`, 400);
+    const maxLength = EVENT_FIELD_MAX_LENGTHS[key];
+
+    if (
+      value !== undefined &&
+      (typeof value !== 'string' || !value.trim() || value.trim().length > maxLength)
+    ) {
+      throw new AppError(
+        `${key} must be a non-empty string of at most ${maxLength} characters`,
+        400
+      );
+    }
   }
 }
