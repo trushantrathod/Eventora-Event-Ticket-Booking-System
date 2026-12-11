@@ -155,6 +155,30 @@ describe('Bookings & Seats API', () => {
       expect(res.body.event.seats_available).toBe(50);
     });
 
+      it('rejects adding seats to a past event', async () => {
+    const event = await createEvent({
+      date_time: pastDate(1),
+      seats_available: 10,
+    });
+
+    const res = await addSeatsToEvent(
+      event.id,
+      adminToken,
+      5
+    );
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe(
+      'Cannot add seats to an event that has already started or passed'
+    );
+
+    const updatedEvent = ctx.db
+      .prepare('SELECT seats_available FROM events WHERE id = ?')
+      .get(event.id) as { seats_available: number };
+
+    expect(updatedEvent.seats_available).toBe(10);
+  });
+
     it('rejects non-admin users with 403 and invalid seat values with 400', async () => {
       const event = await createEvent({ seats_available: 15 });
 
