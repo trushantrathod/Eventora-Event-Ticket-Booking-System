@@ -1,4 +1,4 @@
-# Eventora — Event Ticket Booking System
+# Eventora - Event Ticket Booking System
 
 Eventora is a full-stack event ticket booking platform developed
 for the Incubyte Software Craftsperson Apprentice TDD Kata.
